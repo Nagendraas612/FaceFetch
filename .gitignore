@@ -1,6 +1,7 @@
 # Secrets (CRITICAL)
 .env
 .env.*
+!.env.example
 
 # Python Virtual Environments
 venv/

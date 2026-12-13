@@ -1,16 +1,16 @@
-# ⚡ FaceFetch (EventAI)
+# ⚡ FaceFetch
 
 FaceFetch is a modern, high-performance web application designed to automatically scan massive event albums and find every photo containing your face. Simply upload a few selfies to create your **Face DNA**, point the app to a Google Drive folder or upload local photos, and let the AI find you instantly!
 
-![FaceFetch Preview](https://github.com/Nagendraas612/FaceFetch/assets/preview-placeholder.png) <!-- Update with an actual screenshot -->
+**Live demo:** https://facefetch-ai.onrender.com/ (free tier — first load may take ~a minute to wake up)
 
 ## ✨ Features
 
-- 🧬 **Biometric Face DNA:** Upload 3-5 selfies to create an encrypted, highly accurate reference matrix of your face.
+- 🧬 **Biometric Face DNA:** Upload 3-5 selfies to create a highly accurate reference matrix of your face, encrypted at rest (Fernet) before storage.
 - ⚡ **Hybrid Scan Architecture:** Leverages client-side AI (`face-api.js`) for lightning-fast pre-filtering (skips photos with no faces instantly) and server-side matching (`dlib/face_recognition`) for maximum accuracy.
 - 📂 **Google Drive Integration:** Seamlessly scan public Google Drive event folders without downloading the entire album to your device.
 - 🚀 **Built for Scale:** Optimized to run efficiently on low-memory environments (like Render's Free Tier) by keeping image batches small and using the optimized HOG detection model.
-- 🔒 **Privacy First:** Biometric data is stored securely in MongoDB and photos from Google Drive are proxied safely.
+- 🔒 **Privacy First:** Face encodings and Google refresh tokens are encrypted (Fernet) before storage in MongoDB, and photos from Google Drive are proxied safely.
 - 📦 **One-Click ZIP Download:** Easily download a curated ZIP file containing only the photos where you appear!
 
 ---
@@ -18,7 +18,7 @@ FaceFetch is a modern, high-performance web application designed to automaticall
 ## 🛠 Tech Stack
 
 - **Frontend:** Vanilla JS, HTML5, CSS3, `face-api.js` (Client-side AI), JSZip
-- **Backend:** Python 3.11, FastAPI, Uvicorn
+- **Backend:** Python 3.12, FastAPI, Uvicorn
 - **AI/ML:** `dlib`, `face_recognition`, NumPy, OpenCV, Pillow
 - **Database:** MongoDB (Motor Async)
 - **Auth:** Google OAuth 2.0
@@ -28,7 +28,7 @@ FaceFetch is a modern, high-performance web application designed to automaticall
 ## 🚀 Quick Start (Local Development)
 
 ### 1. Prerequisites
-- Python 3.11+
+- Python 3.12+
 - CMake & C++ Build Tools (Required to compile `dlib`)
 - MongoDB cluster (Atlas or local)
 - Google Cloud Console Project (for OAuth Client ID & Secret)
@@ -55,12 +55,23 @@ pip install -r requirements.txt
 ### 3. Environment Variables
 Create a `.env` file in the root directory (do not commit it!) and add your credentials:
 ```env
-MONGO_URI=your_mongodb_connection_string
-GOOGLE_CLIENT_ID=your_google_oauth_client_id
-GOOGLE_CLIENT_SECRET=your_google_oauth_secret
-SESSION_SECRET=a_long_random_string_for_security
+MONGO_URI=
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GOOGLE_API_KEY=
+SESSION_SECRET=
+ENCRYPTION_KEY=
 ENVIRONMENT=development
+ALLOWED_ORIGINS=http://localhost:8000
+TRUSTED_HOSTS=
+ALLOW_DEV_BYPASS=false
 ```
+
+Generate `SESSION_SECRET` with `python -c "import secrets; print(secrets.token_hex(32))"` and
+`ENCRYPTION_KEY` with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
+In production both are required, `ALLOWED_ORIGINS` must list your real origin(s)
+(not `*`), and losing `ENCRYPTION_KEY` makes stored Face DNA unreadable — back it up
+outside the repo. See `.env.example`.
 
 ### 4. Run the Server
 Start the FastAPI server using Uvicorn:
@@ -87,5 +98,121 @@ FaceFetch is heavily optimized to run on 512MB RAM environments. The **CNN model
 
 ---
 
+## 🏗 Architecture
+
+```mermaid
+flowchart LR
+    A[Browser: face-api.js pre-filter] -->|only photos with faces| B[FastAPI server]
+    B --> C[dlib HOG detection + 128-d encodings]
+    C --> D[Ensemble matching vs Face DNA]
+    B <--> E[(MongoDB: encrypted Face DNA + tokens)]
+    B <--> F[Google Drive API]
+    D --> G[Live gallery + ZIP download]
+```
+
+## 🧪 Tests
+
+```bash
+pip install pytest httpx fastapi uvicorn python-multipart motor pymongo python-dotenv authlib itsdangerous requests Pillow numpy cryptography
+python -m pytest tests/ -q
+```
+
+Tests mock `face_recognition`, so they run fast without dlib models. CI runs them on every push.
+
+## 📚 What I Learned
+
+- **Free-tier memory is a design constraint:** Render's 512MB limit forced HOG over CNN, 1024px scan caps, tiny batches, and a pure-NumPy DBSCAN instead of scikit-learn.
+- **Hybrid edge-cloud beats pure cloud:** filtering faceless photos in the browser saves most server work on big albums.
+- **Biometric data needs real protection:** face encodings and OAuth tokens are encrypted at rest, with migration for older records.
+
 ## 📄 License
 This project is for personal use and portfolio demonstration.
+
+---
+
+## 🔧 Troubleshooting
+
+### "No supported images found in the Drive folder"
+
+This error can occur for several reasons:
+
+#### 1. **Google API Key Not Configured**
+
+If you're trying to scan a **public** Google Drive folder without logging in, you need a Google API Key:
+
+1. Go to [Google Cloud Console](https://console.cloud.google.com/apis/credentials)
+2. Create a new API Key
+3. Enable the **Google Drive API** for your project: https://console.cloud.google.com/apis/library/drive.googleapis.com
+4. Add the key to your `.env` file:
+   ```env
+   GOOGLE_API_KEY=your_actual_api_key_here
+   ```
+
+#### 2. **Folder is Private**
+
+If the Google Drive folder requires authentication:
+- Option A: Make the folder publicly accessible (share link with "Anyone with the link")
+- Option B: Configure Google OAuth login:
+  ```env
+  GOOGLE_CLIENT_ID=your_client_id
+  GOOGLE_CLIENT_SECRET=your_client_secret
+  ```
+  Then log in through the app before scanning
+
+#### 3. **Folder Contains No Supported Images**
+
+FaceFetch supports these image formats:
+- ✅ JPG, JPEG, PNG, WebP, BMP
+- ✅ TIFF, HEIC, HEIF, JFIF, GIF
+
+**Testing your folder:**
+
+Run the diagnostic script to check what files are in your folder:
+```bash
+python test_drive_connection.py "https://drive.google.com/drive/folders/YOUR_FOLDER_ID"
+```
+
+This will show:
+- Whether your API key works
+- How many files are in the folder
+- Which files are supported vs unsupported
+- Detailed error messages if something is wrong
+
+#### 4. **Files are in Subfolders**
+
+FaceFetch only scans the root level of the folder. Make sure images are not nested in subfolders.
+
+#### 5. **Folder Link is Invalid**
+
+Make sure your folder link looks like:
+```
+https://drive.google.com/drive/folders/1ABCdefGHI...
+```
+
+### Other Common Issues
+
+#### Server crashes during scan (OOM/Memory errors)
+- Reduce batch size in the UI (if available)
+- Use HOG model instead of CNN for detection
+- Consider upgrading your hosting plan if on free tier
+
+#### Face not being detected in uploaded selfies
+- Use clear, well-lit photos
+- Face should be front-facing (no profile shots)
+- Avoid sunglasses, masks, or heavy face coverage
+- Upload 3-5 different selfies for better accuracy
+
+#### MongoDB connection errors
+- Verify your `MONGO_URI` in `.env`
+- Check if MongoDB Atlas IP whitelist includes your server's IP (or use 0.0.0.0/0 for testing)
+- For local development, ensure MongoDB is running: `mongod`
+
+---
+
+## 📞 Support
+
+If you encounter issues not covered here, please:
+1. Run the diagnostic script: `python test_drive_connection.py <your_folder_url>`
+2. Check the server logs for detailed error messages
+3. Open an issue on GitHub with the diagnostic output
+

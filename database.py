@@ -18,6 +18,8 @@ import motor.motor_asyncio
 from bson import ObjectId
 from dotenv import load_dotenv
 
+import encryption
+
 load_dotenv()
 
 logger = logging.getLogger(__name__)
@@ -153,7 +155,7 @@ async def save_face_encoding(
             new_reference = {
                 "ref_id": ref_id,
                 "filename": filename,
-                "encoding": [float(x) for x in encoding],
+                "encoding": encryption.encrypt_json([float(x) for x in encoding]),
                 "profile_name": profile_name,
             }
             await db[USER_COLLECTION].update_one(
@@ -173,7 +175,7 @@ async def save_face_encoding(
     user_data["references"].append({
         "ref_id": ref_id,
         "filename": filename,
-        "encoding": [float(x) for x in encoding],
+        "encoding": encryption.encrypt_json([float(x) for x in encoding]),
         "profile_name": profile_name,
     })
     _save_local_data(data)
@@ -195,10 +197,11 @@ async def load_face_encodings(user_id: str, profile_name: str = "default") -> li
             user_profile = await db[USER_COLLECTION].find_one({"user_id": user_id})
             if user_profile and "references" in user_profile:
                 encodings = [
-                    ref["encoding"]
+                    encryption.decrypt_json(ref["encoding"])
                     for ref in user_profile["references"]
                     if "encoding" in ref and ref.get("profile_name", "default") == profile_name
                 ]
+                encodings = [e for e in encodings if e]
                 if encodings:
                     logger.info("✓ Loaded %d encoding(s) from MongoDB for user %s (profile: %s)", len(encodings), user_id, profile_name)
                     return encodings
@@ -214,10 +217,11 @@ async def load_face_encodings(user_id: str, profile_name: str = "default") -> li
     data = _load_local_data()
     user_data = data.get(user_id, {})
     encodings = [
-        ref["encoding"]
+        encryption.decrypt_json(ref["encoding"])
         for ref in user_data.get("references", [])
         if "encoding" in ref and ref.get("profile_name", "default") == profile_name
     ]
+    encodings = [e for e in encodings if e]
     logger.info("✓ Loaded %d encoding(s) from local file for user %s (profile: %s)", len(encodings), user_id, profile_name)
     return encodings
 
@@ -349,7 +353,7 @@ async def save_refresh_token(user_id: str, refresh_token: str):
             db = get_db()
             await db[USER_COLLECTION].update_one(
                 {"user_id": user_id},
-                {"$set": {"refresh_token": refresh_token}},
+                {"$set": {"refresh_token": encryption.encrypt_text(refresh_token)}},
                 upsert=True,
             )
             return
@@ -359,7 +363,7 @@ async def save_refresh_token(user_id: str, refresh_token: str):
     # ── Local fallback ────────────────────────────────────────────────────────
     data = _load_local_data()
     user_data = data.setdefault(user_id, {"references": [], "refresh_token": None})
-    user_data["refresh_token"] = refresh_token
+    user_data["refresh_token"] = encryption.encrypt_text(refresh_token)
     _save_local_data(data)
 
 
@@ -369,13 +373,13 @@ async def get_refresh_token(user_id: str) -> Optional[str]:
         try:
             db = get_db()
             user = await db[USER_COLLECTION].find_one({"user_id": user_id})
-            return user.get("refresh_token") if user else None
+            return encryption.decrypt_text(user.get("refresh_token")) if user else None
         except Exception as e:
             logger.warning("MongoDB get_token failed, falling back to local storage: %s", e)
 
     # ── Local fallback ────────────────────────────────────────────────────────
     data = _load_local_data()
-    return data.get(user_id, {}).get("refresh_token")
+    return encryption.decrypt_text(data.get(user_id, {}).get("refresh_token"))
 
 
 # ── Face Encodings Cache ──────────────────────────────────────────────────────
@@ -388,7 +392,7 @@ async def get_cached_encodings(file_id: str, modified_time: str) -> Optional[lis
             db = get_db()
             cached = await db[CACHE_COLLECTION].find_one({"file_id": file_id, "modified_time": modified_time})
             if cached:
-                return cached.get("encodings")
+                return encryption.decrypt_json(cached.get("encodings"))
             return None
         except Exception as e:
             logger.warning("MongoDB get_cached_encodings failed, falling back to local: %s", e)
@@ -398,7 +402,7 @@ async def get_cached_encodings(file_id: str, modified_time: str) -> Optional[lis
     cache_store = data.get("scanned_cache", {})
     entry = cache_store.get(file_id)
     if entry and entry.get("modified_time") == modified_time:
-        return entry.get("encodings")
+        return encryption.decrypt_json(entry.get("encodings"))
     return None
 
 
@@ -409,7 +413,7 @@ async def save_cached_encodings(file_id: str, modified_time: str, encodings: lis
             db = get_db()
             await db[CACHE_COLLECTION].update_one(
                 {"file_id": file_id},
-                {"$set": {"modified_time": modified_time, "encodings": encodings}},
+                {"$set": {"modified_time": modified_time, "encodings": encryption.encrypt_json(encodings)}},
                 upsert=True,
             )
             return
@@ -421,7 +425,78 @@ async def save_cached_encodings(file_id: str, modified_time: str, encodings: lis
     cache_store = data.setdefault("scanned_cache", {})
     cache_store[file_id] = {
         "modified_time": modified_time,
-        "encodings": encodings
+        "encodings": encryption.encrypt_json(encodings)
     }
     _save_local_data(data)
 
+
+
+async def migrate_plain_data() -> dict:
+    """
+    One-time migration: rewrite any pre-encryption plain values (face
+    encodings, refresh tokens, cached encodings) in encrypted form.
+    Safe to run repeatedly; already-encrypted values are left alone.
+    Returns counts of migrated records.
+    """
+    migrated = {"users": 0, "cache_entries": 0}
+
+    if _is_mongo_up():
+        try:
+            db = get_db()
+            async for user in db[USER_COLLECTION].find({}):
+                updates = {}
+                token = user.get("refresh_token")
+                if token and not encryption.is_encrypted(token):
+                    updates["refresh_token"] = encryption.encrypt_text(token)
+                refs = user.get("references") or []
+                if any("encoding" in r and not encryption.is_encrypted(r["encoding"]) for r in refs):
+                    for ref in refs:
+                        if "encoding" in ref and not encryption.is_encrypted(ref["encoding"]):
+                            ref["encoding"] = encryption.encrypt_json(ref["encoding"])
+                    updates["references"] = refs
+                if updates:
+                    await db[USER_COLLECTION].update_one(
+                        {"_id": user["_id"]}, {"$set": updates}
+                    )
+                    migrated["users"] += 1
+            async for entry in db[CACHE_COLLECTION].find({}):
+                enc = entry.get("encodings")
+                if enc is not None and not encryption.is_encrypted(enc):
+                    await db[CACHE_COLLECTION].update_one(
+                        {"_id": entry["_id"]},
+                        {"$set": {"encodings": encryption.encrypt_json(enc)}},
+                    )
+                    migrated["cache_entries"] += 1
+            if migrated["users"] or migrated["cache_entries"]:
+                logger.info("Encryption migration: %s", migrated)
+            return migrated
+        except Exception as e:
+            logger.warning("MongoDB encryption migration failed, trying local: %s", e)
+
+    data = _load_local_data()
+    changed = False
+    for key, user_data in data.items():
+        if key == "scanned_cache":
+            for entry in user_data.values():
+                enc = entry.get("encodings")
+                if enc is not None and not encryption.is_encrypted(enc):
+                    entry["encodings"] = encryption.encrypt_json(enc)
+                    migrated["cache_entries"] += 1
+                    changed = True
+            continue
+        token = user_data.get("refresh_token")
+        if token and not encryption.is_encrypted(token):
+            user_data["refresh_token"] = encryption.encrypt_text(token)
+            changed = True
+        user_changed = False
+        for ref in user_data.get("references", []):
+            if "encoding" in ref and not encryption.is_encrypted(ref["encoding"]):
+                ref["encoding"] = encryption.encrypt_json(ref["encoding"])
+                user_changed = True
+        if user_changed or (token and changed):
+            migrated["users"] += 1
+            changed = True
+    if changed:
+        _save_local_data(data)
+        logger.info("Encryption migration (local): %s", migrated)
+    return migrated

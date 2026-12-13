@@ -25,10 +25,6 @@ try:
 except ImportError:
     pass
 
-try:
-    from sklearn.cluster import DBSCAN
-except ImportError:
-    pass
 
 logger = logging.getLogger(__name__)
 
@@ -257,23 +253,43 @@ def _folder_id_from_link(drive_link: str) -> str:
 def _list_drive_files(folder_id: str, token_state: dict) -> Generator[dict, None, None]:
     params = {
         "q": f"'{folder_id}' in parents and mimeType contains 'image/' and trashed = false",
-        "fields": "nextPageToken, files(id, name, modifiedTime)",
+        "fields": "nextPageToken, files(id, name, modifiedTime, mimeType)",
         "pageSize": PAGE_SIZE,
     }
+    total_files = 0
+    supported_files = 0
+    unsupported_files = []
+    
     while True:
         resp = _make_drive_request(DRIVE_LIST_URL, token_state, params=params, timeout=15)
         resp.raise_for_status()
         data = resp.json()
 
         for f in data.get("files", []):
-            ext = "." + f["name"].rsplit(".", 1)[-1].lower() if "." in f["name"] else ""
+            total_files += 1
+            filename = f["name"]
+            ext = "." + filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+            
             if ext in SUPPORTED_EXTS:
+                supported_files += 1
                 yield f
+            else:
+                unsupported_files.append(f"{filename} (ext: {ext}, mime: {f.get('mimeType', 'unknown')})")
+                if len(unsupported_files) <= 10:  # Log first 10 unsupported files
+                    logger.debug("Skipping unsupported file: %s (extension: %s, mime: %s)", 
+                               filename, ext, f.get('mimeType', 'unknown'))
 
         page_token = data.get("nextPageToken")
         if not page_token:
             break
         params["pageToken"] = page_token
+    
+    logger.info("Drive folder scan complete: %d total files, %d supported, %d unsupported", 
+               total_files, supported_files, len(unsupported_files))
+    
+    if total_files > 0 and supported_files == 0:
+        logger.warning("Found %d files but none with supported extensions. Unsupported files: %s",
+                      total_files, "; ".join(unsupported_files[:5]))
 
 
 def _download_image_bytes(file_id: str, token_state: dict) -> bytes | None:
@@ -481,6 +497,52 @@ def encode_reference_image(
     return all_encodings
 
 
+def _dbscan_largest_cluster(
+    encodings: list[np.ndarray], eps: float = 0.45, min_samples: int = 2
+) -> list[np.ndarray]:
+    """
+    DBSCAN clustering (pure NumPy) returning only the largest cluster.
+
+    A point is a core point when at least ``min_samples`` points (including
+    itself) lie within ``eps``. Clusters grow through core points; points in
+    no cluster are outliers. If no cluster forms, everything is returned
+    unchanged so matching never loses all references.
+    """
+    n = len(encodings)
+    if n == 0:
+        return encodings
+    points = np.array(encodings)
+    # Pairwise Euclidean distances
+    diff = points[:, None, :] - points[None, :, :]
+    dists = np.sqrt(np.sum(diff * diff, axis=2))
+    neighbours = [set(np.where(dists[i] <= eps)[0].tolist()) for i in range(n)]
+    core = [len(neighbours[i]) >= min_samples for i in range(n)]
+
+    labels = [-1] * n
+    cluster_id = 0
+    for i in range(n):
+        if labels[i] != -1 or not core[i]:
+            continue
+        # Grow a new cluster from core point i
+        stack = [i]
+        labels[i] = cluster_id
+        while stack:
+            current = stack.pop()
+            if not core[current]:
+                continue
+            for j in neighbours[current]:
+                if labels[j] == -1:
+                    labels[j] = cluster_id
+                    stack.append(j)
+        cluster_id += 1
+
+    if cluster_id == 0:
+        return encodings
+    counts = [labels.count(c) for c in range(cluster_id)]
+    largest = int(np.argmax(counts))
+    return [enc for enc, label in zip(encodings, labels) if label == largest]
+
+
 def prepare_encodings(known_encodings: list) -> list[np.ndarray]:
     np_encodings = [
         np.array(enc) if not isinstance(enc, np.ndarray) else enc
@@ -494,28 +556,20 @@ def prepare_encodings(known_encodings: list) -> list[np.ndarray]:
         logger.info("✓ Using single reference encoding")
         return np_encodings
 
-    # ── DBSCAN Clustering for Outlier Rejection ──
-    try:
-        if 'DBSCAN' in globals() and len(np_encodings) >= 3:
-            clustering = DBSCAN(eps=0.45, min_samples=2, metric='euclidean').fit(np_encodings)
-            labels = clustering.labels_
-            if len(set(labels)) > 1 or (len(set(labels)) == 1 and list(labels)[0] == -1):
-                unique_labels = set(labels)
-                largest_cluster = -1
-                max_count = 0
-                for label in unique_labels:
-                    if label != -1:
-                        count = list(labels).count(label)
-                        if count > max_count:
-                            max_count = count
-                            largest_cluster = label
-                
-                if largest_cluster != -1:
-                    filtered_encodings = [enc for enc, label in zip(np_encodings, labels) if label == largest_cluster]
-                    logger.info("✓ DBSCAN rejected %d outlier faces (kept %d)", len(np_encodings) - len(filtered_encodings), len(filtered_encodings))
-                    np_encodings = filtered_encodings
-    except Exception as exc:
-        logger.warning("DBSCAN clustering failed: %s", exc)
+    # ── Outlier rejection (lightweight DBSCAN, pure NumPy) ──
+    # scikit-learn was removed for Render free-tier memory, so this is a
+    # small DBSCAN (eps=0.45, min_samples=2) implemented with NumPy only.
+    if len(np_encodings) >= 3:
+        try:
+            kept = _dbscan_largest_cluster(np_encodings, eps=0.45, min_samples=2)
+            if 0 < len(kept) < len(np_encodings):
+                logger.info(
+                    "Outlier rejection dropped %d encoding(s) (kept %d)",
+                    len(np_encodings) - len(kept), len(kept),
+                )
+                np_encodings = kept
+        except Exception as exc:
+            logger.warning("Outlier rejection failed: %s", exc)
 
     avg_encoding = np.mean(np_encodings, axis=0)
     norm = np.linalg.norm(avg_encoding)
@@ -836,7 +890,12 @@ def run_deep_search(
     all_files = list(_list_drive_files(folder_id, token_state))
     total = len(all_files)
     if total == 0:
-        raise ValueError("No supported images found in Drive folder.")
+        raise ValueError(
+            "No supported images found in the Drive folder. "
+            "Please ensure the folder contains image files with supported formats: "
+            "JPG, JPEG, PNG, WebP, BMP, TIFF, HEIC, HEIF, JFIF, or GIF. "
+            "Also verify the folder is shared properly (public or with your Google account)."
+        )
 
     logger.info("Found %d files to scan (model=%s)", total, model_type)
     if progress_callback:

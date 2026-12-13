@@ -118,6 +118,11 @@ TOLERANCE_MAX = 0.70
 
 # Security: Allowed origins (configure per deployment)
 ALLOWED_ORIGINS = os.getenv("ALLOWED_ORIGINS", "*").split(",")
+if IS_PRODUCTION and ALLOWED_ORIGINS == ["*"]:
+    raise EnvironmentError(
+        "ALLOWED_ORIGINS must be set to your site's origin(s) in production "
+        "(comma-separated), not left as the wildcard default."
+    )
 
 # ── In-memory stores (Disk-Backed) ────────────────────────────────────────────
 _upload_rate:      dict[str, list[float]]   = defaultdict(list)
@@ -244,6 +249,7 @@ async def lifespan(app: FastAPI):
         logger.error("✗ MongoDB NOT reachable — check MONGO_URI")
 
     await database.ensure_indexes()
+    await database.migrate_plain_data()
     cleanup_task = asyncio.create_task(_periodic_cleanup())
 
     yield
@@ -1241,20 +1247,6 @@ async def download_selected(
             "Cache-Control": "no-store, no-cache, must-revalidate, private",
         },
     )
-
-
-# ── Debug endpoint ────────────────────────────────────────────────────────────
-@app.get("/debug/face-status")
-async def debug_face_status(request: Request):
-    user    = auth.require_user(request)
-    user_id = user["sub"]
-    known   = await database.load_face_encodings(user_id)
-    return {
-        "user_id":         user_id,
-        "reference_count": len(known),
-        "has_references":  len(known) > 0,
-        "encoding_sample": known[0][:5] if known else None,
-    }
 
 
 # ── Dev server ────────────────────────────────────────────────────────────────

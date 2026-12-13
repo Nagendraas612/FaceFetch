@@ -12,7 +12,7 @@ from authlib.integrations.starlette_client import OAuth, OAuthError
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, JSONResponse
 from fastapi import APIRouter, HTTPException
-from database import get_db
+import database
 
 from dotenv import load_dotenv
 load_dotenv()
@@ -21,6 +21,11 @@ logger = logging.getLogger(__name__)
 
 ENVIRONMENT = os.getenv("ENVIRONMENT", "development")
 IS_PRODUCTION = ENVIRONMENT.lower() in ("production", "prod")
+# Dev login bypass needs BOTH an explicit opt-in flag and a non-production
+# environment, so a forgotten ENVIRONMENT setting cannot expose it.
+ALLOW_DEV_BYPASS = (
+    os.getenv("ALLOW_DEV_BYPASS", "").lower() == "true" and not IS_PRODUCTION
+)
 
 GOOGLE_CLIENT_ID     = os.getenv("GOOGLE_CLIENT_ID", "")
 GOOGLE_CLIENT_SECRET = os.getenv("GOOGLE_CLIENT_SECRET", "")
@@ -92,9 +97,9 @@ def _build_redirect_uri(request: Request) -> str:
 # ── Routes ────────────────────────────────────────────────────────────────────
 @router.get("/bypass")
 async def bypass(request: Request):
-    """Bypass login for local dev."""
-    if IS_PRODUCTION:
-        raise HTTPException(403, "Not allowed in production")
+    """Bypass login for local dev (explicit ALLOW_DEV_BYPASS=true only)."""
+    if not ALLOW_DEV_BYPASS:
+        raise HTTPException(403, "Dev bypass is disabled")
 
     request.session["user"] = {
         "sub":     "local-dev-user",
@@ -104,7 +109,6 @@ async def bypass(request: Request):
     }
     request.session["drive_token"] = "mock_drive_token"
 
-    import database
     try:
         await database.save_refresh_token("local-dev-user", "mock_refresh_token")
     except Exception as e:
@@ -148,13 +152,8 @@ async def callback(request: Request):
     refresh_token = token.get("refresh_token")
     if refresh_token:
         try:
-            db = get_db()
-            await db["user_profiles"].update_one(
-                {"user_id": user_id},
-                {"$set": {"refresh_token": refresh_token}},
-                upsert=True,
-            )
-            logger.info("✓ Refresh token saved for user: %s", user_id)
+            await database.save_refresh_token(user_id, refresh_token)
+            logger.info("Refresh token saved for user: %s", user_id)
         except Exception as e:
             logger.error("Failed to save refresh token: %s", e)
 
@@ -185,7 +184,7 @@ async def me(request: Request):
     if not user:
         return JSONResponse({
             "authenticated": False,
-            "bypass_enabled": not IS_PRODUCTION,
+            "bypass_enabled": ALLOW_DEV_BYPASS,
             "google_client_id": GOOGLE_CLIENT_ID
         })
     return JSONResponse({

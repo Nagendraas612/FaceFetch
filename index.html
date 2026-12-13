@@ -3,9 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="description" content="EventAI — AI-powered facial recognition search engine. Upload selfies, scan event albums, and find every photo you appear in.">
+    <meta name="description" content="FaceFetch — AI-powered facial recognition search engine. Upload selfies, scan event albums, and find every photo you appear in.">
     <meta name="theme-color" content="#070b12">
-    <title>EventAI | AI Face Search Engine</title>
+    <title>FaceFetch | AI Face Search Engine</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -591,7 +591,7 @@
 <!-- ═══ STEALTH LOADING SCREEN ═══ -->
 <div id="stealth-loader">
     <div class="loader-icon">⚡</div>
-    <div class="loader-title">Initializing EventAI Engine</div>
+    <div class="loader-title">Initializing FaceFetch Engine</div>
     <div class="loader-sub">CALIBRATING SECURE ENVIRONMENT</div>
     <div class="loader-bar-track">
         <div class="loader-bar-fill" id="loader-bar-fill"></div>
@@ -644,7 +644,7 @@
     <!-- ──────── LOGIN VIEW ──────── -->
     <div id="login-view" class="card login-wrap fade-in">
         <div class="login-icon">🔎</div>
-        <h2 style="font-size:1.75rem;font-weight:800;letter-spacing:-0.02em;margin-bottom:0.75rem;">Welcome to EventAI</h2>
+        <h2 style="font-size:1.75rem;font-weight:800;letter-spacing:-0.02em;margin-bottom:0.75rem;">Welcome to FaceFetch</h2>
         <p style="font-size:0.9rem;color:var(--muted);line-height:1.6;margin-bottom:2.25rem;">
             AI-powered face detection across your entire event album.<br>
             Upload once, find yourself everywhere.
@@ -1603,7 +1603,7 @@ document.addEventListener('DOMContentLoaded', async () => {
                 }
                 const { files: driveFiles, total: totalPhotos } = await listResp.json();
                 if (totalPhotos === 0) {
-                    toast('📭 No supported images found in the Drive folder.', 'warn');
+                    toast('📭 No supported images found in the Drive folder. Please ensure the folder contains JPG, PNG, WebP, HEIC, or other image formats and is properly shared.', 'warn');
                     return;
                 }
 
