@@ -639,7 +639,6 @@
     .mode-btn br { display:none; }
     .mode-btn span { margin-left:0.5rem; }
     #dna-count-text { margin-bottom:0.55rem !important; }
-    @media (min-width: 1025px) { #dna-count-text { display:none; } }
 
     /* Desktop: one page, no page scroll. Sidebar fixed, results scroll. */
     @media (min-width: 1025px) {
@@ -701,6 +700,37 @@
         #gallery-grid { grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); }
         .app-header { padding:0.7rem 1rem; }
         .toolbar-search { width:110px; }
+    }
+
+    /* Face DNA summary + modal */
+    .dna-actions { display:flex; gap:0.6rem; margin-top:0.7rem; }
+    .btn-add-ref { flex:1; padding:0.65rem 0.9rem; background:rgba(56,189,248,0.1); color:var(--accent); border:1px solid rgba(56,189,248,0.35); border-radius:0.65rem; font-family:var(--font-sans); font-size:0.8rem; font-weight:700; cursor:pointer; transition:all 0.18s; }
+    .btn-add-ref:hover { background:rgba(56,189,248,0.18); }
+    .btn-manage-ref { padding:0.65rem 0.9rem; background:rgba(255,255,255,0.04); color:var(--text); border:1px solid var(--border); border-radius:0.65rem; font-family:var(--font-sans); font-size:0.8rem; font-weight:600; cursor:pointer; transition:all 0.18s; }
+    .btn-manage-ref:hover { background:rgba(255,255,255,0.09); }
+    .dna-modal-overlay { position:fixed; inset:0; z-index:90000; background:rgba(4,7,14,0.72); backdrop-filter:blur(8px); display:flex; align-items:center; justify-content:center; padding:1.25rem; }
+    .dna-modal-overlay.hidden { display:none !important; }
+    .dna-modal { width:min(560px,100%); max-height:calc(100dvh - 2.5rem); overflow-y:auto; scrollbar-width:thin; background:#0b1120; border:1px solid var(--border); border-radius:1rem; box-shadow:0 24px 60px rgba(0,0,0,0.65); padding:1.35rem 1.4rem 1.4rem; }
+    .dna-modal-head { display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; margin-bottom:0.35rem; }
+    .dna-modal-close { flex:none; width:34px; height:34px; border-radius:0.55rem; background:rgba(255,255,255,0.04); border:1px solid var(--border); color:var(--text); font-size:1rem; cursor:pointer; line-height:1; }
+    .dna-modal-close:hover { background:rgba(255,255,255,0.1); }
+    .dna-modal .tips-box { grid-template-columns:1fr 1fr; }
+    .dna-modal .dropzone { padding:1.1rem 1rem; }
+    .dna-modal #btn-upload { margin-top:0.8rem; padding:0.75rem; width:100%; }
+    .dna-saved { margin-top:1.1rem; border-top:1px solid var(--border); padding-top:0.9rem; }
+    #reference-list-modal { max-height:180px; overflow-y:auto; display:flex; flex-direction:column; gap:0.25rem; scrollbar-width:thin; }
+    .dna-modal-foot { display:flex; justify-content:flex-end; margin-top:1.1rem; }
+    /* Fast Scan pill: full card width, one clean row */
+    .mode-toggle { grid-template-columns:1fr; }
+    .mode-btn { width:100%; display:flex; align-items:center; justify-content:space-between; gap:1rem; text-align:left; white-space:nowrap; }
+    .mode-btn > span:first-child { margin-left:0; }
+    .mode-btn .mode-sub { margin-left:0; font-weight:400; font-size:0.68rem; opacity:0.75; }
+    @media (max-width: 640px) {
+        .dna-modal-overlay { padding:0; align-items:flex-end; }
+        .dna-modal { width:100%; max-height:94dvh; border-radius:1rem 1rem 0 0; padding:1.15rem 1.1rem 1.25rem; }
+        .dna-modal .tips-box { grid-template-columns:1fr; }
+        .mode-btn { white-space:normal; }
+        .mode-btn .mode-sub { text-align:right; }
     }
     </style>
 </head>
@@ -796,10 +826,10 @@
                 <!-- Header -->
                 <div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:0.5rem;">
                     <div style="width:30px;height:30px;border-radius:8px;background:rgba(56,189,248,0.08);border:1px solid rgba(56,189,248,0.2);display:flex;align-items:center;justify-content:center;font-family:var(--font-mono);font-size:0.75rem;font-weight:700;color:var(--accent);">01</div>
-                    <h2 class="section-title">Face DNA (References)</h2>
+                    <h2 class="section-title">Face DNA</h2>
                     <span id="dna-badge" class="pill pill-green hidden">0 saved</span>
                 </div>
-                <p class="sidebar-desc">Add multiple angles to increase detection accuracy.</p>
+                <p class="sidebar-desc">Your saved reference photos, used to find you in event albums.</p>
 
                 <!-- Profile Selector -->
                 <div class="profile-row">
@@ -813,50 +843,12 @@
                 </div>
 
 
-                <p id="dna-count-text" style="font-size:0.78rem;color:var(--muted);margin-bottom:1rem;">No reference photos saved yet.</p>
+                <p id="dna-count-text" style="font-size:0.78rem;color:var(--muted);margin-bottom:0.2rem;">No Face DNA yet — add reference photos to start scanning.</p>
 
-                <!-- Tips -->
-                <div class="tips-box">
-                    <div class="tip-row"><div class="tip-dot" style="background:var(--green);"></div><span style="font-size:0.75rem;color:var(--muted);">Face clearly visible, good lighting</span></div>
-                    <div class="tip-row"><div class="tip-dot" style="background:var(--green);"></div><span style="font-size:0.75rem;color:var(--muted);">3–5 angles (front, profile, left, right)</span></div>
-                    <div class="tip-row"><div class="tip-dot" style="background:var(--amber);"></div><span style="font-size:0.75rem;color:var(--muted);">No sunglasses, hats, or heavy filters</span></div>
-                    <div class="tip-row" style="margin-bottom:0;"><div class="tip-dot" style="background:var(--amber);"></div><span style="font-size:0.75rem;color:var(--muted);">Avoid group photos as references</span></div>
+                <div class="dna-actions">
+                    <button type="button" id="btn-add-reference" class="btn-add-ref" onclick="openDnaModal()">+ Add reference</button>
+                    <button type="button" id="btn-manage-reference" class="btn-manage-ref" onclick="openDnaModal()">Manage</button>
                 </div>
-
-                <!-- Dropzone -->
-                <div id="dropzone" class="dropzone">
-                    <div style="font-size:2.25rem;margin-bottom:0.5rem;line-height:1;">📸</div>
-                    <p id="file-label" style="font-size:0.85rem;color:var(--accent);font-weight:700;margin-bottom:0.25rem;">Click or drag selfies here</p>
-                    <p style="font-size:0.7rem;color:var(--muted);">JPG, PNG, HEIC · Multiple files accepted</p>
-                </div>
-                <input type="file" id="ref-input" accept="image/*" multiple class="hidden">
-
-                <!-- Face validation status (shown after client-side check) -->
-                <div id="face-status" class="hidden" style="margin-top:1rem;padding:0.75rem 1rem;border-radius:0.75rem;font-family:var(--font-mono);font-size:0.75rem;line-height:1.5;"></div>
-
-                <!-- Preview -->
-                <div id="preview-grid" class="ref-grid hidden"></div>
-
-                <!-- Quality -->
-                <div id="quality-wrap" class="hidden" style="margin-top:1.25rem;">
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.4rem;">
-                        <span class="label">Reference Quality</span>
-                        <span id="q-label" class="mono" style="font-size:0.7rem;font-weight:700;color:var(--green);">—</span>
-                    </div>
-                    <div class="q-bar-wrap"><div id="q-bar" class="q-bar-fill" style="width:0%;background:var(--green);"></div></div>
-                </div>
-
-                <!-- Consent Checkbox -->
-                <div class="consent-row">
-                    <input type="checkbox" id="consent-check" style="margin-top:0.25rem; cursor:pointer; width:15px; height:15px; accent-color:var(--accent);" onchange="document.getElementById('btn-upload').disabled = !this.checked || !selectedFiles.length;">
-                    <label for="consent-check" style="font-size:0.72rem; color:var(--muted); line-height:1.5; cursor:pointer; user-select:none;">
-                        I agree to the <a href="/privacy" target="_blank" style="color:var(--accent); text-decoration:underline; font-weight:500;">Biometric Consent &amp; Privacy Policy</a>. I authorize FaceFetch to generate and store my Face DNA.
-                    </label>
-                </div>
-
-                <button id="btn-upload" class="btn btn-upload" disabled>
-                    Extract &amp; Save Face DNA
-                </button>
             </div>
 
             <!-- ═══════ CARD 2: DEEP SCAN ═══════ -->
@@ -870,9 +862,9 @@
 
                 <!-- Scan mode locked to HOG for Free Tier -->
                 <div class="mode-toggle">
-                    <button id="mode-speed" class="mode-btn active-speed" style="cursor:default; width: 100%;">
-                        ⚡ Fast Scan<br>
-                        <span style="font-weight:400;font-size:0.65rem;opacity:0.7;">HOG Model · Optimized for Free Tier</span>
+                    <button id="mode-speed" class="mode-btn active-speed" style="cursor:default;">
+                        <span>⚡ Fast Scan</span>
+                        <span class="mode-sub">HOG Model · Optimized for Free Tier</span>
                     </button>
                 </div>
 
@@ -998,6 +990,71 @@
         </div>
 
     </div><!-- /dashboard-view -->
+
+    <!-- Face DNA modal: full reference management (moved out of the sidebar) -->
+    <div id="dna-modal-overlay" class="dna-modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="dna-modal-title">
+        <div class="dna-modal">
+            <div class="dna-modal-head">
+                <div>
+                    <h2 id="dna-modal-title" class="section-title" style="font-size:1.05rem;">Face DNA (References)</h2>
+                    <p style="font-size:0.78rem;color:var(--muted);margin-top:0.3rem;">Adding to profile: <strong id="modal-profile-name" style="color:var(--text);">Me (Primary)</strong> · switch profiles in the sidebar card.</p>
+                </div>
+                <button type="button" id="dna-modal-close" class="dna-modal-close" aria-label="Close Face DNA manager" onclick="closeDnaModal()">✕</button>
+            </div>
+            <p class="sidebar-desc" style="margin-bottom:0.8rem;">Add multiple angles to increase detection accuracy.</p>
+                <!-- Tips -->
+                <div class="tips-box">
+                    <div class="tip-row"><div class="tip-dot" style="background:var(--green);"></div><span style="font-size:0.75rem;color:var(--muted);">Face clearly visible, good lighting</span></div>
+                    <div class="tip-row"><div class="tip-dot" style="background:var(--green);"></div><span style="font-size:0.75rem;color:var(--muted);">3–5 angles (front, profile, left, right)</span></div>
+                    <div class="tip-row"><div class="tip-dot" style="background:var(--amber);"></div><span style="font-size:0.75rem;color:var(--muted);">No sunglasses, hats, or heavy filters</span></div>
+                    <div class="tip-row" style="margin-bottom:0;"><div class="tip-dot" style="background:var(--amber);"></div><span style="font-size:0.75rem;color:var(--muted);">Avoid group photos as references</span></div>
+                </div>
+
+                <!-- Dropzone -->
+                <div id="dropzone" class="dropzone">
+                    <div style="font-size:2.25rem;margin-bottom:0.5rem;line-height:1;">📸</div>
+                    <p id="file-label" style="font-size:0.85rem;color:var(--accent);font-weight:700;margin-bottom:0.25rem;">Click or drag selfies here</p>
+                    <p style="font-size:0.7rem;color:var(--muted);">JPG, PNG, HEIC · Multiple files accepted</p>
+                </div>
+                <input type="file" id="ref-input" accept="image/*" multiple class="hidden">
+
+                <!-- Face validation status (shown after client-side check) -->
+                <div id="face-status" class="hidden" style="margin-top:1rem;padding:0.75rem 1rem;border-radius:0.75rem;font-family:var(--font-mono);font-size:0.75rem;line-height:1.5;"></div>
+
+                <!-- Preview -->
+                <div id="preview-grid" class="ref-grid hidden"></div>
+
+                <!-- Quality -->
+                <div id="quality-wrap" class="hidden" style="margin-top:1.25rem;">
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.4rem;">
+                        <span class="label">Reference Quality</span>
+                        <span id="q-label" class="mono" style="font-size:0.7rem;font-weight:700;color:var(--green);">—</span>
+                    </div>
+                    <div class="q-bar-wrap"><div id="q-bar" class="q-bar-fill" style="width:0%;background:var(--green);"></div></div>
+                </div>
+
+                <!-- Consent Checkbox -->
+                <div class="consent-row">
+                    <input type="checkbox" id="consent-check" style="margin-top:0.25rem; cursor:pointer; width:15px; height:15px; accent-color:var(--accent);" onchange="document.getElementById('btn-upload').disabled = !this.checked || !selectedFiles.length;">
+                    <label for="consent-check" style="font-size:0.72rem; color:var(--muted); line-height:1.5; cursor:pointer; user-select:none;">
+                        I agree to the <a href="/privacy" target="_blank" style="color:var(--accent); text-decoration:underline; font-weight:500;">Biometric Consent &amp; Privacy Policy</a>. I authorize FaceFetch to generate and store my Face DNA.
+                    </label>
+                </div>
+
+                <button id="btn-upload" class="btn btn-upload" disabled>
+                    Extract &amp; Save Face DNA
+                </button>
+            <div class="dna-saved">
+                <p class="label" style="margin-bottom:0.6rem;">Saved References</p>
+                <div id="reference-list-modal">
+                    <p style="font-size:0.75rem;color:var(--muted);font-style:italic;">None saved.</p>
+                </div>
+            </div>
+            <div class="dna-modal-foot">
+                <button type="button" class="btn-manage-ref" onclick="closeDnaModal()">Done</button>
+            </div>
+        </div>
+    </div>
 
 
 </div><!-- /wrap -->
@@ -1226,11 +1283,44 @@ function syncTolSlider(val) {
     document.getElementById('tol-hint').textContent = hint;
 }
 
+
+// ══════════════════════════════════════════════════════════
+//  FACE DNA MODAL (show/hide only — DOM state is preserved)
+// ══════════════════════════════════════════════════════════
+let dnaModalLastFocus = null;
+function syncModalProfileName() {
+    const select = document.getElementById('profile-select');
+    const label = document.getElementById('modal-profile-name');
+    if (select && label) label.textContent = select.options[select.selectedIndex].text;
+}
+function openDnaModal() {
+    const overlay = document.getElementById('dna-modal-overlay');
+    if (!overlay || !overlay.classList.contains('hidden')) return;
+    dnaModalLastFocus = document.activeElement;
+    syncModalProfileName();
+    loadReferences();
+    overlay.classList.remove('hidden');
+    document.getElementById('dna-modal-close').focus();
+}
+function closeDnaModal() {
+    const overlay = document.getElementById('dna-modal-overlay');
+    if (!overlay || overlay.classList.contains('hidden')) return;
+    overlay.classList.add('hidden');
+    if (dnaModalLastFocus && dnaModalLastFocus.focus) dnaModalLastFocus.focus();
+}
+document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeDnaModal();
+});
+document.getElementById('dna-modal-overlay').addEventListener('click', e => {
+    if (e.target === e.currentTarget) closeDnaModal();
+});
+
 // ══════════════════════════════════════════════════════════
 //  REFERENCES & PROFILES
 // ══════════════════════════════════════════════════════════
 async function loadReferences() {
     const list  = document.getElementById('reference-list');
+    const modalList = document.getElementById('reference-list-modal');
     const badge = document.getElementById('dna-badge');
     try {
         const r = await fetch(`/my-encodings?profile_name=${encodeURIComponent(currentProfileName)}`);
@@ -1240,7 +1330,9 @@ async function loadReferences() {
             badge.textContent = `${d.references.length} saved`;
             if (countText) countText.textContent = `${d.references.length} reference photo(s) saved · encrypted at rest`;
             badge.classList.remove('hidden');
-            list.innerHTML = d.references.map(ref => `
+            const addBtn = document.getElementById('btn-add-reference');
+            if (addBtn) addBtn.textContent = '+ Add reference';
+            const refsHtml = d.references.map(ref => `
                 <div class="ref-chip">
                     <span style="font-size:0.8rem;">🧬</span>
                     <span class="mono" style="font-size:0.65rem;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${ref.filename}">${ref.filename}</span>
@@ -1248,10 +1340,15 @@ async function loadReferences() {
                         style="background:none;border:none;color:var(--muted);cursor:pointer;font-size:0.85rem;transition:color 0.15s;"
                         onmouseover="this.style.color='var(--red)'" onmouseout="this.style.color='var(--muted)'">✕</button>
                 </div>`).join('');
+            list.innerHTML = refsHtml;
+            if (modalList) modalList.innerHTML = refsHtml;
         } else {
             badge.classList.add('hidden');
-            if (countText) countText.textContent = 'No reference photos saved yet.';
+            if (countText) countText.textContent = 'No Face DNA yet — add reference photos to start scanning.';
+            const addBtn = document.getElementById('btn-add-reference');
+            if (addBtn) addBtn.textContent = '+ Add reference photos';
             list.innerHTML = `<p style="font-size:0.72rem;color:var(--muted);font-style:italic;">None saved.</p>`;
+            if (modalList) modalList.innerHTML = list.innerHTML;
         }
     } catch(e) { console.error(e); }
 }
@@ -1271,10 +1368,13 @@ async function changeProfile(profileName) {
     const select = document.getElementById('profile-select');
     const optLabel = select.options[select.selectedIndex].text;
     toast(`Active Profile changed to: ${optLabel}`, 'info');
+    syncModalProfileName();
     
     // Refresh references for this profile
     const list = document.getElementById('reference-list');
     list.innerHTML = `<p style="font-size:0.72rem;color:var(--muted);font-style:italic;">Loading DNA...</p>`;
+    const modalList = document.getElementById('reference-list-modal');
+    if (modalList) modalList.innerHTML = list.innerHTML;
     await loadReferences();
 }
 
@@ -1721,7 +1821,9 @@ document.addEventListener('DOMContentLoaded', async () => {
         // Block scan if no Face DNA is saved
         const dnaBadge = document.getElementById('dna-badge');
         if (!dnaBadge || dnaBadge.classList.contains('hidden')) {
-            return toast('⚠ Upload your selfies first! Go to Face DNA (Card 01) and save at least one reference photo.', 'error');
+            toast('⚠ Upload your selfies first! Add at least one Face DNA reference photo.', 'error');
+            openDnaModal();
+            return;
         }
 
         const btnScan   = document.getElementById('btn-search');
