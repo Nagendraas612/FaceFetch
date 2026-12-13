@@ -28,3 +28,5 @@ search_results/
 selfie.jpg
 event_photo.jpg
 
+test_drive_connection.py
+.env.example
