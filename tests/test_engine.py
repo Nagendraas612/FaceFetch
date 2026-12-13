@@ -42,3 +42,12 @@ def test_ensemble_match_accepts_close_and_rejects_far():
     assert ok and dist < 0.5
     ok, dist, _ = engine._ensemble_match(_vec(2.0), known, tolerance=0.5)
     assert not ok
+
+
+def test_confidence_from_distance_is_anchored_on_tolerance():
+    assert engine.confidence_from_distance(0.0, 0.45) == 100.0
+    assert engine.confidence_from_distance(0.45, 0.45) == 50.0
+    assert engine.confidence_from_distance(0.9, 0.45) == 0.0
+    # Closer face = higher score; never outside 0-100
+    assert engine.confidence_from_distance(0.1, 0.45) > engine.confidence_from_distance(0.3, 0.45)
+    assert engine.confidence_from_distance(5.0, 0.45) == 0.0

@@ -631,6 +631,20 @@ def _ensemble_match(
 
 
 
+def confidence_from_distance(distance: float, tolerance: float) -> float:
+    """
+    Honest match score (0-100) derived from the real face distance.
+
+    Linear mapping anchored on the user's tolerance: distance 0 -> 100,
+    distance == tolerance -> 50, distance >= 2*tolerance -> 0. This is a
+    relative score for ranking/display, not a calibrated probability.
+    """
+    if tolerance <= 0:
+        return 0.0
+    score = 100.0 * (1.0 - (distance / (2.0 * tolerance)))
+    return round(max(0.0, min(100.0, score)), 1)
+
+
 # ── Core Image Processor ─────────────────────────────────────────────────────
 def _process_image_bytes(
     filename: str,
@@ -639,7 +653,7 @@ def _process_image_bytes(
     tolerance: float,
     model_type: str,
     upsample: int,
-) -> tuple[str, bytes | None, list[list[float]]]:
+) -> tuple[str, bytes | None, list[list[float]], float | None]:
     try:
         img = Image.open(io.BytesIO(img_bytes)).convert("RGB")
 
@@ -666,7 +680,7 @@ def _process_image_bytes(
         if not locations:
             logger.info("✗ No face detected: %s", filename)
             img.close()
-            return filename, None, []
+            return filename, None, [], None
 
         candidate_encodings = face_recognition.face_encodings(
             img_clahe,
@@ -678,7 +692,7 @@ def _process_image_bytes(
         if not candidate_encodings:
             logger.info("✗ Face encoding failed: %s", filename)
             img.close()
-            return filename, None, []
+            return filename, None, [], None
 
         found_match = False
         best_distance = float("inf")
@@ -746,11 +760,14 @@ def _process_image_bytes(
         img.close()
         del img_arr
 
-        return filename, result_bytes, serializable_encodings
+        confidence = (
+            confidence_from_distance(best_distance, tolerance) if found_match else None
+        )
+        return filename, result_bytes, serializable_encodings, confidence
 
     except Exception as exc:
         logger.warning("Error processing %s: %s", filename, exc)
-        return filename, None, []
+        return filename, None, [], None
 
 
 
@@ -780,29 +797,31 @@ def _process_drive_file(
         candidate_encodings = [np.array(enc) for enc in cached_encodings]
         
         found_match = False
+        best_distance = float("inf")
         for candidate in candidate_encodings:
-            is_match, _, _ = _ensemble_match(candidate, known_encodings, tolerance)
+            is_match, dist, _ = _ensemble_match(candidate, known_encodings, tolerance)
+            best_distance = min(best_distance, dist)
             if is_match:
                 found_match = True
                 break
 
         if not found_match:
-            logger.debug("✓ Cache Hit (No Match): %s", filename)
-            return filename, None
+            logger.debug("Cache Hit (No Match): %s", filename)
+            return filename, None, None
 
-        logger.info("✓ Cache Hit (Match Found): %s - downloading image", filename)
+        logger.info("Cache Hit (Match Found): %s - downloading image", filename)
         img_bytes = _download_image_bytes(file_id, token_state)
         if not img_bytes:
-            return filename, None
-        return filename, img_bytes
+            return filename, None, None
+        return filename, img_bytes, confidence_from_distance(best_distance, tolerance)
 
     # Cache miss
     img_bytes = _download_image_bytes(file_id, token_state)
     if not img_bytes:
-        logger.warning("✗ Download failed: %s", filename)
-        return filename, None
+        logger.warning("Download failed: %s", filename)
+        return filename, None, None
 
-    filename, out_bytes, extracted_encs = _process_image_bytes(
+    filename, out_bytes, extracted_encs, confidence = _process_image_bytes(
         filename, img_bytes, known_encodings, tolerance, model_type, upsample
     )
 
@@ -812,7 +831,7 @@ def _process_drive_file(
         except Exception as e:
             logger.warning("Cache write error for %s: %s", filename, e)
 
-    return filename, out_bytes
+    return filename, out_bytes, confidence
 
 
 
@@ -848,6 +867,7 @@ def run_deep_search(
     progress_callback=None,
     get_cache_func=None,
     save_cache_func=None,
+    results_out: list | None = None,
 ) -> bytes:
     global MAX_WORKERS
 
@@ -902,6 +922,7 @@ def run_deep_search(
         progress_callback(0, total, "Starting scan...", 0)
 
     matched: list[tuple[str, bytes]] = []
+    results: list[dict] = []
     processed = 0
 
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
@@ -915,9 +936,10 @@ def run_deep_search(
         for future in as_completed(future_map):
             processed += 1
             try:
-                filename, img_bytes = future.result()
+                filename, img_bytes, confidence = future.result()
                 if img_bytes:
                     matched.append((filename, img_bytes))
+                    results.append({"filename": filename, "confidence": confidence})
                 if progress_callback:
                     progress_callback(processed, total, filename, len(matched))
             except Exception as exc:
@@ -934,7 +956,9 @@ def run_deep_search(
         return buf.read()
 
     zip_data = _build_zip(matched)
-    logger.info("✓ ZIP built: %d bytes, %d files", len(zip_data), len(matched))
+    logger.info("ZIP built: %d bytes, %d files", len(zip_data), len(matched))
+    if results_out is not None:
+        results_out.extend(results)
     return zip_data
 
 
@@ -945,6 +969,7 @@ def run_local_search(
     model_type: str,
     upsample: int,
     progress_callback=None,
+    results_out: list | None = None,
 ) -> bytes:
     if IS_RENDER and model_type == "cnn":
         logger.info("Render environment: falling back from CNN to HOG model")
@@ -961,6 +986,7 @@ def run_local_search(
         progress_callback(0, total, "Starting local scan...", 0)
 
     matched: list[tuple[str, bytes]] = []
+    results: list[dict] = []
     processed = 0
 
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
@@ -974,15 +1000,18 @@ def run_local_search(
         for future in as_completed(future_map):
             processed += 1
             try:
-                filename, out_bytes, _ = future.result()
+                filename, out_bytes, _, confidence = future.result()
                 if out_bytes:
                     matched.append((filename, out_bytes))
+                    results.append({"filename": filename, "confidence": confidence})
                 if progress_callback:
                     progress_callback(processed, total, filename, len(matched))
             except Exception as exc:
                 logger.error("Worker error: %s", exc)
 
     logger.info("✓ Local scan complete: %d/%d matched", len(matched), total)
+    if results_out is not None:
+        results_out.extend(results)
 
     if not matched:
         logger.info("No matches — returning empty ZIP")

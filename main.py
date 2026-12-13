@@ -692,13 +692,13 @@ async def match_batch(
         safe_name = _sanitize_filename(f.filename or "unknown.jpg")
 
         try:
-            result_name, result_bytes, _ = await asyncio.get_running_loop().run_in_executor(
+            result_name, result_bytes, _, confidence = await asyncio.get_running_loop().run_in_executor(
                 None,
                 engine._process_image_bytes,
                 safe_name, img_bytes, master_dna, tolerance, model, upsample,
             )
             if result_bytes:
-                matches.append(safe_name)
+                matches.append({"filename": safe_name, "confidence": confidence})
                 match_images[safe_name] = result_bytes
         except Exception as exc:
             logger.warning("match-batch error for %s: %s", safe_name, exc)
@@ -821,12 +821,13 @@ async def search(
             fut = asyncio.run_coroutine_threadsafe(coro, loop)
             return fut.result()
 
+        match_results: list = []
         future = loop.run_in_executor(
             None,
             lambda: engine.run_deep_search(
                 drive_link, drv_token, refresh_token,
                 known_encodings, tolerance, model, upsample, progress_cb,
-                sync_get_cache, sync_save_cache
+                sync_get_cache, sync_save_cache, match_results
             ),
         )
 
@@ -846,7 +847,7 @@ async def search(
             yield _sse({"type": "progress", **progress_queue.get_nowait()})
 
         try:
-            zip_bytes     = await future
+            zip_bytes = await future
             scan_duration = round(time.time() - scan_start, 1)
 
             try:
@@ -882,6 +883,7 @@ async def search(
                     "matched":   matched,
                     "duration":  scan_duration,
                     "filenames": filenames,
+                    "results":   match_results,
                 })
 
         except Exception as exc:
@@ -946,10 +948,12 @@ async def search_local(
                  "filename": filename, "matched": matched_count},
             )
 
+        match_results: list = []
         future = loop.run_in_executor(
             None,
             lambda: engine.run_local_search(
                 file_data_list, known_encodings, tolerance, model, upsample, progress_cb,
+                match_results,
             ),
         )
 
@@ -968,7 +972,7 @@ async def search_local(
             yield _sse({"type": "progress", **progress_queue.get_nowait()})
 
         try:
-            zip_bytes     = await future
+            zip_bytes = await future
             scan_duration = round(time.time() - scan_start, 1)
 
             try:
@@ -1004,6 +1008,7 @@ async def search_local(
                     "matched":   matched,
                     "duration":  scan_duration,
                     "filenames": filenames,
+                    "results":   match_results,
                 })
 
         except Exception as exc:
