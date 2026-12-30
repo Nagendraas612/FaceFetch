@@ -1,8 +1,17 @@
-# ⚡ FaceFetch
+<div align="center">
+
+<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0f2027,50:203a43,100:2c5364&height=170&section=header&text=FaceFetch&fontSize=54&fontColor=ffffff&animation=fadeIn&fontAlignY=38&desc=Find%20every%20photo%20of%20you%20in%20a%20massive%20event%20album&descAlignY=60&descSize=15" width="100%" alt="FaceFetch"/>
+
+[![Live demo](https://img.shields.io/badge/Live%20demo-facefetch--ai.onrender.com-46E3B7?style=for-the-badge&logo=render&logoColor=black)](https://facefetch-ai.onrender.com/)
+[![Python](https://img.shields.io/badge/Python-3.12-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![MongoDB](https://img.shields.io/badge/MongoDB-47A248?style=for-the-badge&logo=mongodb&logoColor=white)](https://www.mongodb.com/)
+
+</div>
 
 FaceFetch is a modern, high-performance web application designed to automatically scan massive event albums and find every photo containing your face. Simply upload a few selfies to create your **Face DNA**, point the app to a Google Drive folder or upload local photos, and let the AI find you instantly!
 
-**Live demo:** https://facefetch-ai.onrender.com/ (free tier — first load may take ~a minute to wake up)
+> **Live demo:** [facefetch-ai.onrender.com](https://facefetch-ai.onrender.com/) — free tier, so the first load may take ~a minute to wake up.
 
 ## ✨ Features
 
@@ -24,6 +33,11 @@ FaceFetch is a modern, high-performance web application designed to automaticall
 - **Auth:** Google OAuth 2.0
 
 ---
+
+<details>
+<summary><b>🚀 Quick start — run it locally</b></summary>
+
+<br/>
 
 ## 🚀 Quick Start (Local Development)
 
@@ -80,6 +94,8 @@ uvicorn main:app --host 127.0.0.1 --port 8000 --reload
 ```
 The app will be available at: `http://localhost:8000`
 
+</details>
+
 ---
 
 ## ⚙️ How It Works (The Hybrid Pipeline)
@@ -129,6 +145,11 @@ Tests mock `face_recognition`, so they run fast without dlib models. CI runs the
 This project is for personal use and portfolio demonstration.
 
 ---
+
+<details>
+<summary><b>🔧 Troubleshooting</b></summary>
+
+<br/>
 
 ## 🔧 Troubleshooting
 
@@ -206,6 +227,8 @@ https://drive.google.com/drive/folders/1ABCdefGHI...
 - Verify your `MONGO_URI` in `.env`
 - Check if MongoDB Atlas IP whitelist includes your server's IP (or use 0.0.0.0/0 for testing)
 - For local development, ensure MongoDB is running: `mongod`
+
+</details>
 
 ---
 
